@@ -46,5 +46,7 @@ export async function getUserLocale() {
 
 export async function setUserLocale(locale: Locale) {
   const safeLocale = locales.includes(locale) ? locale : defaultLocale;
-  (await cookies()).set(COOKIE_NAME, safeLocale);
+  (await cookies()).set(COOKIE_NAME, safeLocale, {
+    secure: process.env.NODE_ENV === "production"
+  });
 }
