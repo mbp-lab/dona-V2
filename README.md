@@ -45,16 +45,32 @@ A Next.js platform for collecting and de-identifying social data to support rese
 
 Create a `.env` file in the project root, by copying and renaming `.env.example`. Common variables:
 
-- `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` — used by docker-compose for local DB
-- `DATABASE_URL` — Postgres connection string used by the app (compose sets this automatically for the containerized app)
-- `DONOR_ID_INPUT_METHOD`, `DONOR_SURVEY_ENABLED`, `FEEDBACK_SURVEY_ENABLED`, `DONOR_SURVEY_LINK`, `FEEDBACK_SURVEY_LINK` — feature flags/links
-- `DEMO_MODE` — set to `true` to run Dona in demo mode (no data ingestion, demo notices in flow, sample data downloads on feedback page, and no final survey CTA)
+- `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` — credentials of the docker-compose Postgres container
+- `POSTGRES_HOST_PORT` — host port to bind Postgres to (default: `5432`)
+- `DATABASE_URL` — Postgres connection string for running the app or drizzle-kit on the host. Ignored inside docker-compose, which builds it from the `POSTGRES_*` values
+- `DONOR_ID_INPUT_METHOD` — `automated`, `showid`, or `manually` (default: `automated`)
+- `DONOR_SURVEY_LINK`, `FEEDBACK_SURVEY_LINK` — survey links; a survey is shown when its link is set (default: empty)
+- `ENABLED_LANGUAGES` — comma-separated active UI languages (supported values: `en,de,hy`)
+- `DEFAULT_LANGUAGE` — default UI language (must be one of `ENABLED_LANGUAGES`)
+- `BROWSER_LANGUAGE_ENABLED` — set to `true` to use the browser language when no locale cookie is set (default: `false`)
+- `DEMO_MODE` — set to `true` to run Dona in demo mode (no data ingestion, no duplicate checks, demo notices in flow, sample data downloads on the instructions page, disabled consent PDF download, and no final survey CTA)
+- `UPLOAD_TEST_ENABLED` — set to `false` to skip the data file testing step before upload (default: `true`)
+- `CONSENT_ENABLED` — set to `false` to skip the declaration of consent. The donor ID step and the donor survey redirect still take place (default: `true`)
+- `TOKEN_REQUIRED` — set to `false` to allow users to proceed without a token (default: `true`)
+- `PUBLIC_DATA_DONATION_ENABLED` — set to `true` to collect Facebook/Instagram posts, comments, and reactions (default: `false`)
+- `DUPLICATE_DONATION_CHECK_ENABLED` — set to `false` to skip duplicate-donation rejection during upload. Conversation hashes are stored either way (default: `true`)
+- `DUPLICATE_CHECK_CSV_DOWNLOAD_ENABLED` — set to `true` to show the "Download Duplicate-Check CSV" button on the donation page, see [Duplicate-Check Exception Workflow](#duplicate-check-exception-workflow) (default: `false`)
+- `MIN_MESSAGES_FOR_DUPLICATE_CHECK` — minimum combined text+audio messages per conversation before a hash is computed (default: `50`)
+- `DUPLICATE_CHECK_EXCEPTION_HASHES_CSV_PATH` — path to a CSV containing allowed duplicate hashes (default: `public/documents/sample-data/duplicate-check-exceptions.csv`)
 - `ENABLED_DATA_SOURCES` — comma-separated list of enabled sources for the donation page (e.g. `WhatsApp,Facebook` or `WA,FB,IG,IMSG`)
 - Ports (configurable):
   - `APP_PORT` — host port to bind the web app to in docker-compose (default: `3000`)
-  - `APP_INTERNAL_PORT` — container/internal port the Next.js server listens on (default: `3000`)
-  - `POSTGRES_HOST_PORT` — host port to bind Postgres to (default: `5432`)
-  - Note: Next.js also respects the standard `PORT` environment variable. In docker-compose we automatically set `PORT` to `APP_INTERNAL_PORT`.
+  - `COMPOSE_PROJECT_NAME` — docker-compose project name, which prefixes container and volume names (default: name of the folder containing `docker-compose.yml`)
+  - `PORT` — port of `pnpm dev` / `pnpm start` on the host (default: `3000`); ignored inside docker-compose
+- `DEV_ALLOWED_ORIGINS` — comma-separated hosts (`host[:port]`) allowed to access `pnpm dev` and to call server actions on the dev server (default: `127.0.0.1,127.0.0.1:3000,localhost:3000`)
+- `SERVER_ACTIONS_ALLOWED_ORIGINS` — comma-separated hosts (`host[:port]`, `*.` wildcards allowed) that may call server actions in production. Only needed behind a reverse proxy that forwards neither `Host` nor `X-Forwarded-Host` (default: empty)
+
+To check an existing `.env` against `.env.example`, e.g. after pulling a new version, run `scripts/check-env.sh` (add `--dry-run` to only report, or pass another env file as argument). It appends missing optional keys with their defaults and lists required keys that are missing or empty, which have no default and must be set by hand. It also warns about passwords still set to the example value and keys that `.env.example` does not know.
 
 ## Local Development with Hot-reload
 
@@ -77,7 +93,7 @@ Launches Postgres on `localhost:${POSTGRES_HOST_PORT:-5432}` with data persisted
 3.  Set `DATABASE_URL` in `. env`
 
 ```env
-DATABASE_URL=postgres://$POSTGRES_USER:$POSTGRES_PASSWORD@localhost:5432/$POSTGRES_DB
+DATABASE_URL=postgres://$POSTGRES_USER:$POSTGRES_PASSWORD@localhost:$POSTGRES_HOST_PORT/$POSTGRES_DB
 ```
 
 4. Apply database migrations
@@ -99,6 +115,15 @@ PORT=3001 pnpm dev
 ```bash
 pnpm test
 ```
+
+## Duplicate-Check Exception Workflow
+
+To allow known test exports without disabling duplicate checking globally:
+
+1. Set `DUPLICATE_CHECK_CSV_DOWNLOAD_ENABLED=true` and upload the test export in Dona (Data Donation page).
+2. Click **Download Duplicate-Check CSV** after parsing finishes.
+3. Add the CSV rows (or just the `conversationHash` column) to the file at `DUPLICATE_CHECK_EXCEPTION_HASHES_CSV_PATH`.
+4. Restart the app so new environment/config values are reloaded.
 
 ### Checking logs and data
 
@@ -148,12 +173,13 @@ POSTGRES_USER=dona
 POSTGRES_PASSWORD=password
 POSTGRES_HOST_PORT=5432
 APP_PORT=3000
-APP_INTERNAL_PORT=3000
 DONOR_ID_INPUT_METHOD=manually
-DONOR_SURVEY_ENABLED=false
-FEEDBACK_SURVEY_ENABLED=true
+DEMO_MODE=false
+PUBLIC_DATA_DONATION_ENABLED=false
 DONOR_SURVEY_LINK=
-FEEDBACK_SURVEY_LINK=
+FEEDBACK_SURVEY_LINK=https://survey.example.org/index.php?r=survey/index&sid=123456
+ENABLED_LANGUAGES=en,de
+DEFAULT_LANGUAGE=en
 ```
 
 2. Launch all services
@@ -162,7 +188,7 @@ FEEDBACK_SURVEY_LINK=
 docker compose up  # add -d to run detached
 ```
 
-On first run, this automatically builds the Docker image with the correct build arguments from the `. env` file. After code changes, use `docker compose up --build` to rebuild.
+On first run, this automatically builds the Docker image with the settings from the `.env` file (mounted only for the build, so it is not stored in the image). After code changes, use `docker compose up --build` to rebuild.
 
 The app will be available at `http://localhost:${APP_PORT:-3000}`
 
@@ -241,8 +267,20 @@ docker compose restart
 
 # Update to latest code
 git pull
+scripts/check-env.sh  # adds new optional settings, reports missing required ones
 docker compose up -d --build
 ```
+
+### Finding outdated instances
+
+When several instances run on one server behind nginx, `scripts/instance-versions.sh` lists every site nginx proxies to, with its local port, container, Compose directory, image build date and Next.js version. Sites below the patched version are marked `OUTDATED`.
+
+```bash
+sudo scripts/instance-versions.sh                        # flags versions below 16.4.5
+sudo scripts/instance-versions.sh --min-version 16.4.6   # use another threshold
+```
+
+To update an outdated instance, run `git pull` and `docker compose up -d --build` in the directory shown under `LOCATION`.
 
 ### Checking logs and data
 
@@ -372,7 +410,6 @@ Relations and schema notes
 
 ## Troubleshooting and tips
 
-- If you change `APP_INTERNAL_PORT`, remember that Next.js reads `PORT`. In docker-compose this is set automatically from `APP_INTERNAL_PORT`.
 - For host development, use `PORT` when running `pnpm dev` or `pnpm start` to change the port.
 - If migrations fail, verify `DATABASE_URL` and that the Postgres container is healthy.
 - `next-intl` requires an initial locale; ensure locales are present under `/locales`.

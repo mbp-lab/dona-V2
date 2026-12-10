@@ -10,16 +10,27 @@ import { LinkButton } from "@/components/LinkButton";
 import { useRichTranslations } from "@/hooks/useRichTranslations";
 import { BlockTitle, MainTitle, RichText } from "@/styles/StyledTypography";
 
-const isDemoMode = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
+const isDemoMode = process.env.DEMO_MODE === "true";
+const isTokenRequired = process.env.TOKEN_REQUIRED !== "false";
 
 export default function HomePage() {
   const landing = useRichTranslations("landing");
+  const actions = useRichTranslations("actions");
 
   return (
     <Container maxWidth="md" sx={{ flexGrow: 1 }}>
       <Stack spacing={2} alignItems="center" textAlign="center">
         {isDemoMode && (
-          <Box sx={{ width: "100%", border: "2px solid", borderColor: "warning.main", borderRadius: 2, p: 2, bgcolor: "warning.light" }}>
+          <Box
+            sx={{
+              width: "100%",
+              border: "2px solid",
+              borderColor: "warning.main",
+              borderRadius: 2,
+              p: 2,
+              bgcolor: "warning.light"
+            }}
+          >
             <MainTitle variant="h6" sx={{ m: 0 }}>
               {landing.t("demoMode.title")}
             </MainTitle>
@@ -133,17 +144,21 @@ export default function HomePage() {
             bgcolor: "warning.light"
           }}
         >
-          <RichText sx={{ fontWeight: 700, mb: 2 }}>{landing.t("enrollment.body")}</RichText>
+          <RichText sx={{ fontWeight: 700, mb: 2 }}>
+            {isTokenRequired ? landing.t("enrollment.body") : landing.t("enrollment.noTokenBody")}
+          </RichText>
           <Stack
             spacing={2}
             direction={{ xs: "column", sm: "row" }}
             sx={{ justifyContent: "center", alignItems: "center" }}
           >
-            <LinkButton variant="outlined" href={landing.t("enrollment.signupUrl")} target="_blank">
-              {landing.t("enrollment.signUpButton")}
-            </LinkButton>
+            {isTokenRequired ? (
+              <LinkButton variant="outlined" href={landing.t("enrollment.signupUrl")} target="_blank">
+                {landing.t("enrollment.signUpButton")}
+              </LinkButton>
+            ) : null}
             <LinkButton variant="contained" href="/instructions">
-              {landing.t("enrollment.hasTokenButton")}
+              {isTokenRequired ? landing.t("enrollment.hasTokenButton") : actions.t("donate")}
             </LinkButton>
           </Stack>
         </Box>

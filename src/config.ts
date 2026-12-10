@@ -1,13 +1,55 @@
 import { DataSourceValue } from "@/models/processed";
+import { parse } from "path";
 
-export type Locale = (typeof locales)[number];
+const SUPPORTED_LOCALES = ["en", "de", "hy"] as const;
 
-export const locales = ['en'] as const;
+export type Locale = (typeof SUPPORTED_LOCALES)[number];
+
 export const localeNames: Record<Locale, string> = {
-    "en": "English"
+  "en": "English"
 };
-export const defaultLocale: Locale = "en";
 
+const parseEnabledLocales = (rawValue: string | undefined): Locale[] => {
+  if (!rawValue) {
+    return [...SUPPORTED_LOCALES];
+  }
+
+  const parsed = rawValue
+    .split(",")
+    .map(locale => locale.trim())
+    .filter((locale): locale is Locale => SUPPORTED_LOCALES.includes(locale as Locale));
+
+  // Ensure at least one language is available, even with malformed env input.
+  return parsed.length > 0 ? parsed : [...SUPPORTED_LOCALES];
+};
+
+const parseDefaultLocale = (rawValue: string | undefined, enabledLocales: Locale[]): Locale => {
+  if (rawValue && enabledLocales.includes(rawValue as Locale)) {
+    return rawValue as Locale;
+  }
+
+  return enabledLocales[0] ?? "en";
+};
+
+export const locales = parseEnabledLocales(process.env.ENABLED_LANGUAGES);
+export const defaultLocale = parseDefaultLocale(process.env.DEFAULT_LANGUAGE, locales);
+
+const parseBooleanEnv = (value: string | undefined, defaultValue: boolean): boolean => {
+  if (value === undefined) {
+    return defaultValue;
+  }
+
+  return value.toLowerCase() === "true";
+};
+
+const parseNumberEnv = (value: string | undefined, defaultValue: number): number => {
+  if (!value) {
+    return defaultValue;
+  }
+
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : defaultValue;
+};
 const DATA_SOURCE_ALIASES: Record<string, DataSourceValue> = {
   whatsapp: DataSourceValue.WhatsApp,
   wa: DataSourceValue.WhatsApp,
@@ -45,16 +87,21 @@ export function parseEnabledDataSources(rawValue: string | undefined): DataSourc
   return Array.from(new Set(parsed));
 }
 
-export const ENABLED_DATA_SOURCES = parseEnabledDataSources(process.env.NEXT_PUBLIC_ENABLED_DATA_SOURCES);
+export const ENABLED_DATA_SOURCES = parseEnabledDataSources(process.env.ENABLED_DATA_SOURCES);
 
 export const CONFIG = {
-    MIN_DONATION_TIME_PERIOD_MONTHS: 0,
+  MIN_DONATION_TIME_PERIOD_MONTHS: 0,
 
-    MIN_CHATS_FOR_DONATION: 1,
-    MIN_MESSAGES_PER_CHAT: 1,
-    MIN_CONTACTS_PER_CHAT: 2,
+  MIN_CHATS_FOR_DONATION: parseNumberEnv(process.env.MIN_CHATS_FOR_DONATION, 5),
+  MIN_MESSAGES_PER_CHAT: parseNumberEnv(process.env.MIN_MESSAGES_PER_CHAT, 100),
+  MIN_CONTACTS_PER_CHAT: parseNumberEnv(process.env.MIN_CONTACTS_PER_CHAT, 2),
 
-  MAX_FEEDBACK_CHATS: 10,
-  MIN_FEEDBACK_CHATS: 3,
-  DEFAULT_FEEDBACK_CHATS: 5
+  DUPLICATE_DONATION_CHECK_ENABLED: parseBooleanEnv(process.env.DUPLICATE_DONATION_CHECK_ENABLED, true),
+  DUPLICATE_CHECK_CSV_DOWNLOAD_ENABLED: parseBooleanEnv(process.env.DUPLICATE_CHECK_CSV_DOWNLOAD_ENABLED, false),
+  MIN_MESSAGES_FOR_DUPLICATE_CHECK: parseNumberEnv(process.env.MIN_MESSAGES_FOR_DUPLICATE_CHECK, 50),
+  PUBLIC_DATA_DONATION_ENABLED: parseBooleanEnv(process.env.PUBLIC_DATA_DONATION_ENABLED, false),
+
+  MAX_FEEDBACK_CHATS: parseNumberEnv(process.env.MAX_FEEDBACK_CHATS, 10),
+  MIN_FEEDBACK_CHATS: parseNumberEnv(process.env.MIN_FEEDBACK_CHATS, 3),
+  DEFAULT_FEEDBACK_CHATS: parseNumberEnv(process.env.DEFAULT_FEEDBACK_CHATS, 5)
 };

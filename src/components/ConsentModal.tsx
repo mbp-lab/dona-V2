@@ -19,11 +19,12 @@ import { useRichTranslations } from "@/hooks/useRichTranslations";
 import { BlockTitle, ContactBlock } from "@/styles/StyledTypography";
 import FullSizeModal from "@components/FullSizeModal";
 import { IdInputMethod } from "@models/settings";
+import { buildSurveyLink } from "@services/surveyLink";
 
-const idInputMethod = process.env.NEXT_PUBLIC_DONOR_ID_INPUT_METHOD as IdInputMethod;
-const isDonorSurveyEnabled = process.env.NEXT_PUBLIC_DONOR_SURVEY_ENABLED === "true";
-const donorSurveyLink = process.env.NEXT_PUBLIC_DONOR_SURVEY_LINK;
-const isDemoMode = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
+const idInputMethod = process.env.DONOR_ID_INPUT_METHOD as IdInputMethod;
+const donorSurveyLink = process.env.DONOR_SURVEY_LINK;
+const isDemoMode = process.env.DEMO_MODE === "true";
+const isConsentEnabled = process.env.CONSENT_ENABLED !== "false";
 
 export default function ConsentModal() {
   const actions = useRichTranslations("actions");
@@ -50,6 +51,10 @@ export default function ConsentModal() {
   }, []);
 
   const validateDonorId = async (id: string) => {
+    if (isDemoMode) {
+      return;
+    }
+
     if (!id.trim()) {
       return;
     }
@@ -88,12 +93,14 @@ export default function ConsentModal() {
       setExternalDonorId(manualId);
     }
 
-    window.location.href =
-      isDonorSurveyEnabled && donorSurveyLink
-        ? `${donorSurveyLink}?UID=${externalDonorId}&lang=${locale}`
-        : "/data-donation";
+    window.location.href = donorSurveyLink
+      ? buildSurveyLink(donorSurveyLink, externalDonorId, locale)
+      : "/data-donation";
   };
-  const handleOpen = () => setOpen(true);
+  // Continue after consent: either directly, or via the donor ID dialog
+  const handleProceed = idInputMethod === IdInputMethod.AUTOMATED ? handleAgree : () => setDialogOpen(true);
+  // Without consent, the consent modal is never opened and the donor continues directly
+  const handleOpen = isConsentEnabled ? () => setOpen(true) : handleProceed;
   const handleClose = () => setOpen(false);
   const handleDialogClose = () => setDialogOpen(false);
 
@@ -102,26 +109,36 @@ export default function ConsentModal() {
       <Button variant="contained" onClick={() => setDialogOpen(true)}>
         {actions.t("donate")}
       </Button>
-      <FullSizeModal
-        open={open}
-        onClose={handleClose}
-        onAgree={idInputMethod === IdInputMethod.AUTOMATED ? handleAgree : () => setDialogOpen(true)}
-        ariaLabel="Consent Modal"
-      >
+      <FullSizeModal open={open} onClose={handleClose} onAgree={handleProceed} ariaLabel="Consent Modal">
         <Box sx={{ display: "flex" }}>
           <Typography variant="h4" sx={{ my: 4, flexGrow: 1 }} id="modal-modal-title">
             {consent.t("title")}
           </Typography>
           <Box sx={{ alignSelf: "center" }}>
-            <LinkButton variant="contained" target="_blank" href={consent.t("pdf.file")} size="small">
-              {consent.t("pdf.button")}
-            </LinkButton>
+            {isDemoMode ? (
+              <Button variant="contained" size="small" disabled>
+                {consent.t("pdf.button")}
+              </Button>
+            ) : (
+              <LinkButton variant="contained" target="_blank" href={consent.t("pdf.file")} size="small">
+                {consent.t("pdf.button")}
+              </LinkButton>
+            )}
           </Box>
         </Box>
 
         <BlockTitle>{consent.t("about.title")}</BlockTitle>
         {isDemoMode && (
-          <Box sx={{ my: 2, border: "2px solid", borderColor: "warning.main", borderRadius: 2, p: 2, bgcolor: "warning.light" }}>
+          <Box
+            sx={{
+              my: 2,
+              border: "2px solid",
+              borderColor: "warning.main",
+              borderRadius: 2,
+              p: 2,
+              bgcolor: "warning.light"
+            }}
+          >
             <Typography variant="h6">{consent.t("demoMode.title")}</Typography>
             <Typography>{consent.t("demoMode.body")}</Typography>
           </Box>
