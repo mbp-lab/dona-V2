@@ -6,7 +6,9 @@ const SUPPORTED_LOCALES = ["en", "de", "hy"] as const;
 export type Locale = (typeof SUPPORTED_LOCALES)[number];
 
 export const localeNames: Record<Locale, string> = {
-  "en": "English"
+  en: "English",
+  de: "Deutsch",
+  hy: "Armenian"
 };
 
 const parseEnabledLocales = (rawValue: string | undefined): Locale[] => {
