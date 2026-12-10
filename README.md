@@ -70,6 +70,8 @@ Create a `.env` file in the project root, by copying and renaming `.env.example`
 - `DEV_ALLOWED_ORIGINS` — comma-separated hosts (`host[:port]`) allowed to access `pnpm dev` and to call server actions on the dev server (default: `127.0.0.1,127.0.0.1:3000,localhost:3000`)
 - `SERVER_ACTIONS_ALLOWED_ORIGINS` — comma-separated hosts (`host[:port]`, `*.` wildcards allowed) that may call server actions in production. Only needed behind a reverse proxy that forwards neither `Host` nor `X-Forwarded-Host` (default: empty)
 
+To check an existing `.env` against `.env.example`, e.g. after pulling a new version, run `scripts/check-env.sh` (add `--dry-run` to only report, or pass another env file as argument). It appends missing optional keys with their defaults and lists required keys that are missing or empty, which have no default and must be set by hand. It also warns about passwords still set to the example value and keys that `.env.example` does not know.
+
 ## Local Development with Hot-reload
 
 Runs Next.js in dev mode with hot-reload for active development.
@@ -265,8 +267,20 @@ docker compose restart
 
 # Update to latest code
 git pull
+scripts/check-env.sh  # adds new optional settings, reports missing required ones
 docker compose up -d --build
 ```
+
+### Finding outdated instances
+
+When several instances run on one server behind nginx, `scripts/instance-versions.sh` lists every site nginx proxies to, with its local port, container, Compose directory, image build date and Next.js version. Sites below the patched version are marked `OUTDATED`.
+
+```bash
+sudo scripts/instance-versions.sh                        # flags versions below 16.4.5
+sudo scripts/instance-versions.sh --min-version 16.4.6   # use another threshold
+```
+
+To update an outdated instance, run `git pull` and `docker compose up -d --build` in the directory shown under `LOCATION`.
 
 ### Checking logs and data
 
