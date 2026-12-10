@@ -5,7 +5,7 @@
 
 import * as SQLite from "@journeyapps/wa-sqlite";
 import SQLiteESMFactory from "@journeyapps/wa-sqlite/dist/wa-sqlite-async.mjs";
-import { SQLiteAdapter, SQLiteRow } from "./sqliteAdapter";
+import { disableWalMode, SQLiteAdapter, SQLiteRow } from "./sqliteAdapter";
 
 interface WaSQLiteDB {
   api: SQLiteAPI;
@@ -20,8 +20,8 @@ export class WaSQLiteAdapter implements SQLiteAdapter {
     const module = await SQLiteESMFactory();
     const api = SQLite.Factory(module);
 
-    // Read the file data
-    const fileBuffer = await file.arrayBuffer();
+    // Read the file data. chat.db uses WAL mode, which the in-memory VFS cannot open
+    const fileBuffer = disableWalMode(await file.arrayBuffer());
 
     // Create and register a custom VFS that has the file pre-loaded
     const vfs = await this.createVFSWithFile(module, "imessage.db", fileBuffer);

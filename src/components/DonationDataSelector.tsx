@@ -121,6 +121,8 @@ const DonationDataSelector: React.FC<DonationDataSelectorProps> = ({
       onDonatedConversationsChange(conversationsWithHashes);
       onContentDataChange?.({ posts: result.posts, comments: result.comments, reactions: result.reactions });
     } catch (err) {
+      // Logged for debugging, as unexpected errors are only shown as a generic message
+      console.error("[DONATION] Processing the selected files failed:", err);
       const errorMessage = getErrorMessage(donation.t, err as Error, CONFIG);
       setError(errorMessage);
     } finally {
