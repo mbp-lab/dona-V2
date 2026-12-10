@@ -86,7 +86,7 @@ const AnonymizationPreview: React.FC<AnonymizationPreviewProps> = ({
         {donation.t("contactsMapping.title")}
       </Typography>
       <Typography variant="body2" gutterBottom>
-        {donation.t("contactsMapping.subtitle", {
+        {donation.rich("contactsMapping.subtitle", undefined, true, {
           dataSourceInitials: dataSourceValue.slice(0, 2).toWellFormed()
         })}
       </Typography>
