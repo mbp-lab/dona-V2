@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Compares an .env file with .env.example. Missing optional keys are appended with their default
-# from .env.example; missing or empty required keys are reported, as they have no default.
+# Compares an .env file with .env.example and appends the keys it is missing: optional keys with
+# their default from .env.example, required keys without a value, as they have no default.
 #
 # Usage: scripts/check-env.sh [--dry-run] [ENV_FILE]
 #   --dry-run  only report, do not change the file
@@ -26,6 +26,10 @@ if [ ! -f "$env_file" ]; then
   echo "$env_file does not exist. Create it with: cp .env.example $env_file" >&2
   exit 1
 fi
+if [ "$(tr -d '\000' < "$env_file" | wc -c)" -ne "$(wc -c < "$env_file")" ]; then
+  echo "$env_file is not plain text (probably saved as UTF-16). Save it as UTF-8, as docker compose needs too." >&2
+  exit 1
+fi
 
 additions=$(mktemp)
 report=$(mktemp)
@@ -33,23 +37,40 @@ trap 'rm -f "$additions" "$report"' EXIT
 
 # Reads the .env file, then .env.example, whose comment paragraphs document the keys below them.
 # Writes the lines to append to $additions and tab-separated findings to $report:
-#   required <key> <tag>, example-secret <key>, added <key> <value>, unknown <key>
-awk -v additions="$additions" -v report="$report" '
+#   required-missing <key> <tag>, required-empty <key> <tag>, example-secret <key>,
+#   added <key> <value>, commented <key>, unknown <key>
+LC_ALL=C awk -v additions="$additions" -v report="$report" '
+  function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+  # Key of a KEY=value line, also with `export` or spaces around the =, otherwise ""
   function key_of(line) {
     sub(/^[ \t]*(export[ \t]+)?/, "", line)
-    if (line !~ /^[A-Za-z_][A-Za-z0-9_]*=/) return ""
-    return substr(line, 1, index(line, "=") - 1)
+    if (line !~ /^[A-Za-z_][A-Za-z0-9_]*[ \t]*=/) return ""
+    return trim(substr(line, 1, index(line, "=") - 1))
   }
-  function value_of(line) { return substr(line, index(line, "=") + 1) }
+  function value_of(line) { return trim(substr(line, index(line, "=") + 1)) }
   function unquote(v) {
     if (v ~ /^".*"$/ || v ~ /^\047.*\047$/) return substr(v, 2, length(v) - 2)
     return v
   }
 
-  FNR == NR {
+  # Files saved on Windows may have CRLF line endings and a byte order mark
+  { sub(/\r$/, "") }
+  FNR == 1 { sub(/^\357\273\277/, "") }
+
+  FILENAME == ARGV[1] {
     k = key_of($0)
     if (k != "") { in_env[k] = 1; env_value[k] = unquote(value_of($0)); env_order[++n_env] = k }
+    else {
+      # Keys commented out on purpose count as present, so their default is not added again
+      c = $0
+      if (sub(/^[ \t]*#[ \t]*/, "", c) && (k = key_of(c)) != "") commented[k] = 1
+    }
     next
+  }
+
+  function append(line) {
+    if (!block_written) { printf "\n%s", block > additions; block_written = 1 }
+    print line > additions
   }
 
   /^[ \t]*$/ { block = ""; block_written = 0; next }
@@ -69,11 +90,14 @@ awk -v additions="$additions" -v report="$report" '
     value = value_of($0)
 
     if (tag ~ /^required/) {
-      if (!(k in in_env) || env_value[k] == "") print "required\t" k "\t" tag > report
+      # The example values of required keys are placeholders, so these are added without a value
+      if (!(k in in_env)) { append(k "="); print "required-missing\t" k "\t" tag > report }
+      else if (env_value[k] == "") print "required-empty\t" k "\t" tag > report
       else if (k ~ /(PASSWORD|SECRET)$/ && env_value[k] == value) print "example-secret\t" k > report
+    } else if (k in commented) {
+      if (!(k in in_env)) print "commented\t" k > report
     } else if (!(k in in_env)) {
-      if (!block_written) { printf "\n%s", block > additions; block_written = 1 }
-      print $0 > additions
+      append($0)
       print "added\t" k "\t" value > report
     }
   }
@@ -87,11 +111,32 @@ section() {
   awk -F'\t' -v t="$1" '$1 == t' "$report"
 }
 
+if ! $dry_run && [ -s "$additions" ]; then
+  # Make sure the appended block starts on its own line
+  [ -s "$env_file" ] && [ -n "$(tail -c1 "$env_file")" ] && echo >> "$env_file"
+  {
+    echo
+    echo "# Added by scripts/check-env.sh on $(date +%F) from .env.example"
+    cat "$additions"
+  } >> "$env_file"
+fi
+
+list_required() {
+  section "$1" | while IFS=$'\t' read -r _ key tag; do echo "    $key  ($tag)"; done
+}
+
 status=0
-if [ -n "$(section required)" ]; then
+if [ -n "$(section required-missing)$(section required-empty)" ]; then
   status=1
-  echo "MISSING REQUIRED KEYS - these have no default and must be set by hand in $env_file:"
-  section required | while IFS=$'\t' read -r _ key tag; do echo "  $key  ($tag)"; done
+  echo "MISSING REQUIRED KEYS - they have no default, so set them by hand in $env_file:"
+  if [ -n "$(section required-missing)" ]; then
+    if $dry_run; then echo "  Missing (would be added without a value):"; else echo "  Were missing, now added without a value:"; fi
+    list_required required-missing
+  fi
+  if [ -n "$(section required-empty)" ]; then
+    echo "  Present, but empty:"
+    list_required required-empty
+  fi
   echo "  See .env.example for what each of them is."
   echo
 fi
@@ -106,16 +151,15 @@ if [ -n "$(section added)" ]; then
   if $dry_run; then
     echo "Missing optional keys (would be added with their default):"
   else
-    # Make sure the appended block starts on its own line
-    [ -s "$env_file" ] && [ -n "$(tail -c1 "$env_file")" ] && echo >> "$env_file"
-    {
-      echo
-      echo "# Added by scripts/check-env.sh on $(date +%F) with the defaults from .env.example"
-      cat "$additions"
-    } >> "$env_file"
     echo "Added missing optional keys with their default to $env_file:"
   fi
   section added | while IFS=$'\t' read -r _ key value; do echo "  $key=$value"; done
+  echo
+fi
+
+if [ -n "$(section commented)" ]; then
+  echo "Commented out in $env_file, so left as they are (the default applies):"
+  section commented | while IFS=$'\t' read -r _ key; do echo "  $key"; done
   echo
 fi
 
